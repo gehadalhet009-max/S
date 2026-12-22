@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>diamondart.dev — ASCII Motion</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #000;
+      color: #e1e1e6;
+      font-family: Consolas, "JetBrains Mono", "Courier New", monospace;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 16px;
+    }
+    .frame-wrap {
+      position: relative;
+      width: min(92vw, 480px);
+      aspect-ratio: 9 / 16;
+      border: 1px solid #26262e;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 0 60px rgba(255, 190, 130, 0.14);
+      background: #000;
+    }
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    button {
+      background: #141419;
+      color: #e1e1e6;
+      border: 1px solid #32323d;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-family: inherit;
+      font-size: 13px;
+    }
+    button:hover { background: #1e1e27; }
+    label { font-size: 13px; color: #9d968e; }
+  </style>
+</head>
+<body>
+  <div class="frame-wrap">
+    <canvas id="scene" width="540" height="960"></canvas>
+  </div>
+  <div class="controls">
+    <button id="toggleBtn">Pause</button>
+    <label>Speed <input id="speedRange" type="range" min="0.25" max="2" step="0.05" value="1" /></label>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("scene");
+    const ctx = canvas.getContext("2d");
+    const toggleBtn = document.getElementById("toggleBtn");
+    const speedRange = document.getElementById("speedRange");
+
+    const WORDS = {
+      him: "silhouettehold",
+      her: "runningclose",
+      street: "avenuelight",
+      spark: "*+·"
+    };
+
+    const COLS = 76;
+    const ROWS = 136;
+    const CELL_W = canvas.width / COLS;
+    const CELL_H = canvas.height / ROWS;
+
+    let playing = true;
+    let timeSec = 0;
+    let lastTs = performance.now();
+
+    function smoothstep(edge0, edge1, x) {
+      const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+      return t * t * (3 - 2 * t);
+    }
+
+    function distToSegment(px, py, x1, y1, x2, y2) {
+      const vx = x2 - x1, vy = y2 - y1;
+      const len2 = vx * vx + vy * vy + 1e-6;
+      const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / len2));
+      const cx = x1 + t * vx, cy = y1 + t * vy;
+      return { d: Math.hypot(px - cx, py - cy), t };
+    }
+
+    function drawFrame(phase) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const runT = smoothstep(0.0, 0.48, phase);
+      const liftT = smoothstep(0.45, 0.70, phase);
+      const spinT = smoothstep(0.68, 1.00, phase);
+
+      const centerX = canvas.width * 0.5;
+      const groundY = canvas.height * 0.72;
+
+      const hx = centerX + 15;
+      const hy = groundY - 130;
+      const hShoulder = [hx, hy - 75];
+      const hHead = [hx, hy - 108];
+
+      const herX = 85 + (centerX - 18 - 85) * runT;
+      const liftY = 58 * liftT;
+      const rx = herX;
+      const ry = groundY - 112 - liftY;
+      const rShoulder = [rx + 6 * (1 - liftT), ry - 62];
+      const rHead = [rx + 9 * (1 - liftT), ry - 90];
+
+      const spinScale = 0.45 + 0.55 * Math.abs(Math.cos(spinT * Math.PI * 1.5));
+      const stride = Math.sin(phase * Math.PI * 14.0) * (1 - liftT);
+      const hugT = smoothstep(0.35, 0.62, phase);
+
+      // Glow lamps
+      const lamps = [
+        [110, canvas.height * 0.54, 48],
+        [430, canvas.height * 0.55, 54],
+        [190, canvas.height * 0.46, 26],
+        [355, canvas.height * 0.46, 28]
+      ];
+      for (const [lx, ly, rad] of lamps) {
+        const g = ctx.createRadialGradient(lx, ly, 2, lx, ly, rad);
+        g.addColorStop(0, "rgba(255, 208, 150, 0.55)");
+        g.addColorStop(1, "rgba(255, 190, 130, 0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(lx, ly, rad, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const capsules = [
+        // Him
+        [hx, hy, hShoulder[0], hShoulder[1], 14 * spinScale + 8, "him", "rgb(140,165,210)"],
+        [hShoulder[0], hShoulder[1], hHead[0], hHead[1], 12, "him", "rgb(242,205,178)"],
+        [hx - 7, hy, hx - 12, hy + 125, 8, "him", "rgb(82,102,135)"],
+        [hx + 7, hy, hx + 12, hy + 125, 8, "him", "rgb(82,102,135)"],
+        // Her
+        [rx, ry, rShoulder[0], rShoulder[1], 10 * spinScale + 5, "her", "rgb(248,155,170)"],
+        [rHead[0], rHead[1], rHead[0], rHead[1], 11, "her", "rgb(255,218,198)"],
+        [rx - 4, ry, rx - 7 - 28 * stride, ry + 102 - 22 * liftT, 6, "her", "rgb(235,182,172)"],
+        [rx + 4, ry, rx + 7 + 28 * stride, ry + 102 - 22 * liftT, 6, "her", "rgb(235,182,172)"],
+        // Arms
+        [rShoulder[0], rShoulder[1], hx - 22 * (1 - liftT), hy - 58, 5, "her", "rgb(250,198,184)"],
+        [hShoulder[0], hShoulder[1], rx + 5 * hugT, ry - 48 * hugT - 20 * (1 - hugT), 6, "him", "rgb(218,178,155)"]
+      ];
+
+      ctx.font = `bold ${Math.max(7, Math.floor(CELL_H * 1.05))}px Consolas, "JetBrains Mono", monospace`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      const horizonRow = Math.floor(ROWS * 0.56);
+
+      for (let r = 0; r < ROWS; r++) {
+        const y = (r + 0.5) * CELL_H;
+        for (let c = 0; c < COLS; c++) {
+          const x = (c + 0.5) * CELL_W;
+          let ch = " ";
+          let color = null;
+
+          if (r >= horizonRow) {
+            const t = (r - horizonRow) / (ROWS - horizonRow);
+            const roadDist = Math.abs(x - centerX);
+            if (roadDist < 8 + t * 55 && (r + Math.floor(phase * 20)) % 7 < 3) {
+              const word = WORDS.street;
+              ch = word[(c + r * 3) % word.length];
+              color = `rgba(220, 198, 175, ${0.22 + t * 0.45})`;
+            } else if (t > 0.25) {
+              const word = WORDS.street;
+              ch = word[(c + r * 5) % word.length];
+              color = `rgba(110, 125, 165, ${t * 0.25})`;
+            }
+          }
+
+          for (const [x1, y1, x2, y2, rad, kind, col] of capsules) {
+            const { d } = distToSegment(x, y, x1, y1, x2, y2);
+            if (d <= rad) {
+              const word = WORDS[kind];
+              ch = word[(c + r * 5) % word.length];
+              const shade = Math.max(0.35, 1 - (d / rad) * 0.65);
+              color = col.replace("rgb(", "rgba(").replace(")", `, ${shade.toFixed(2)})`);
+              break;
+            }
+          }
+
+          if (color) {
+            ctx.fillStyle = color;
+            ctx.fillText(ch, x, y);
+          }
+        }
+      }
+
+      const stage = phase < 0.48 ? "RUN" : (phase < 0.70 ? "LIFT" : "SPIN");
+      const frameNum = Math.min(72, Math.floor(phase * 71) + 1);
+      ctx.textAlign = "left";
+      ctx.font = "bold 16px Consolas, monospace";
+      ctx.fillStyle = "#e1e1e6";
+      ctx.fillText("diamondart.dev", 24, canvas.height - 68);
+      ctx.font = "13px Consolas, monospace";
+      ctx.fillStyle = "#918276";
+      ctx.fillText(`stage ${stage}   frame ${frameNum}/72`, 24, canvas.height - 46);
+    }
+
+    function loop(now) {
+      const dt = (now - lastTs) / 1000;
+      lastTs = now;
+      if (playing) {
+        timeSec = (timeSec + dt * parseFloat(speedRange.value)) % 3.0;
+      }
+      drawFrame(timeSec / 3.0);
+      requestAnimationFrame(loop);
+    }
+
+    toggleBtn.addEventListener("click", () => {
+      playing = !playing;
+      toggleBtn.textContent = playing ? "Pause" : "Play";
+    });
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
